@@ -3,6 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "description": "MiMo-Code inspired persistent memory, FTS5 recall, session checkpoints and Dream/Distill for DeepSeek Harness.",
+  "license": "MIT",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "memory",
+    "mimo",
+    "fts5",
+    "checkpoint"
+  ],
+  "homepage": "https://github.com/wxp203/dsh-mimo-memory#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wxp203/dsh-mimo-memory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/wxp203/dsh-mimo-memory/issues"
+  },
+  "main": "./index.js",
   "type": "module",
   "exports": {
     ".": "./index.js",

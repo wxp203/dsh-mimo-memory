@@ -25,11 +25,37 @@
 
 ## 安装与状态
 
+### 从 GitHub 安装
+
+仓库地址：<https://github.com/wxp203/dsh-mimo-memory>。
+
+通过 DSH CLI 安装到指定 profile（把 `desktop` 换成你实际使用的 profile，例如 `web`）：
+
+```powershell
+dsh plugin --profile desktop add github:wxp203/dsh-mimo-memory
+```
+
+也可以克隆后以本地目录方式安装：
+
+```powershell
+git clone https://github.com/wxp203/dsh-mimo-memory.git
+cd dsh-mimo-memory
+pnpm install
+```
+
+然后在 **插件 → 添加插件** 中选择该目录，或调用 `plugin_manager install_bundle`。以目录方式链接安装不会自动安装依赖，所以需要先执行 `pnpm install`。
+
+### 本机状态
+
 **已安装并激活。** 在用户明确要求安装后，已通过 `plugin_manager install_bundle` 将本目录链接进 `desktop` profile；插件行为 `include:mimo-memory` 状态为 `active`，安装返回 `application: applied`。DSH 已在真实运行中注册 4 个工具（`memory`、`mimo_memory_checkpoint`、`mimo_memory_dream`、`mimo_memory_distill`）和 3 个命令（`mimo-memory`、`dream`、`distill`），并首次创建独立空记忆库 `~/.dsh/mimo-memory`。
 
 真实 DSH 验证已完成：`memory` 的 search/write/read 成功；写入项目记忆后 pre-step 快照自动重新注入；`mimo_memory_checkpoint` 使用真实会话模型生成并校验了 11 节检查点，随后再次自动注入更新后的快照。运行时注册明细在 `~/.dsh/mimo-memory/state/runtime.json`。其他 profile 可在 **插件 → 添加插件** 选择本目录，或调用 `plugin_manager install_bundle`，目标为绝对目录 `dsh-mimo-memory`。
 
 本版是 Host-only 插件：提供原生工具与斜杠命令，**没有独立记忆管理页面**。用 `/mimo-memory status` 查看库路径、当前项目/会话 id、统计、自动任务状态与命令帮助。
+
+## 收录声明
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
 
 ## 工具
 
