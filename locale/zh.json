@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MiMo 风格记忆",
+    "description": "DeepSeek Harness 的独立长期记忆：Markdown 分层存储、SQLite FTS5 检索、自动会话检查点与上下文带回、Dream 整合和 Distill 工作流提炼。",
+    "detail": "docs/DETAIL.md"
+  }
+}

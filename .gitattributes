@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+
+# Keep the vendored MiMo-Code originals byte-for-byte (they may use CRLF).
+vendor/mimo-code/** -text

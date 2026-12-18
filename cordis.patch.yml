@@ -1,0 +1,4 @@
+- insert:
+    - id: mimo-memory
+      name: dsh-mimo-memory
+      config: {}

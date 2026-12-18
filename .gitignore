@@ -1,0 +1,20 @@
+# Dependencies and local package-manager state
+node_modules/
+.pnpm-store/
+
+# Runtime state and logs (never commit user memories)
+*.log
+*.sqlite
+*.sqlite-*
+state/
+backups/
+.dsh/
+.dsh-mimo/
+
+# Test, coverage, editor and OS artifacts
+coverage/
+.nyc_output/
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
