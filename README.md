@@ -25,11 +25,31 @@
 
 ## 安装与状态
 
-### 从 GitHub 安装
-
 仓库地址：<https://github.com/wxp203/dsh-mimo-memory>。
 
-已发布到 npm，通过 DSH CLI 安装到 CLI 管理的 profile，例如 `web`：
+已发布到 npm。
+
+### DSH Desktop
+
+1. 在侧栏打开 **插件**，点击 **添加插件**（或从下拉菜单选择 **安装第三方插件**）。
+2. 输入包名 `dsh-mimo-memory`，按需选择安装源（npm 官方源或中国大陆镜像源），点击 **安装**。
+3. 安装完成后点击 **立即启用**。如果关闭了对话框，可在 **已安装插件** 中打开该组合包的开关；如界面提示需要重启，请重启 DSH。
+
+也可以在本地目录安装。先克隆仓库并安装依赖：
+
+```powershell
+git clone https://github.com/wxp203/dsh-mimo-memory.git
+cd dsh-mimo-memory
+pnpm install
+```
+
+然后在 **添加插件** 中填入该目录的绝对路径，点击 **安装** → **立即启用**；也可以调用 `plugin_manager install_bundle`，目标为该目录的绝对路径。以目录方式链接安装不会自动安装依赖，所以必须先执行 `pnpm install`。
+
+> `desktop` profile 由 DSH Desktop 独占管理，CLI 会拒绝 `dsh plugin --profile desktop ...`，请在桌面应用的插件页安装。
+
+### CLI 管理的 profile（例如 `web`）
+
+通过 DSH CLI 从 npm 安装：
 
 ```powershell
 dsh plugin --profile web add dsh-mimo-memory
@@ -40,18 +60,6 @@ dsh plugin --profile web add dsh-mimo-memory
 ```powershell
 dsh plugin --profile web add github:wxp203/dsh-mimo-memory
 ```
-
-> DSH Desktop 使用的 `desktop` profile 由桌面应用独占管理，当前版本的 CLI 会拒绝对它操作。DSH Desktop 用户请克隆后按下面的本地目录方式安装。
-
-克隆后以本地目录方式安装：
-
-```powershell
-git clone https://github.com/wxp203/dsh-mimo-memory.git
-cd dsh-mimo-memory
-pnpm install
-```
-
-然后在 **插件 → 添加插件** 中选择该目录，或调用 `plugin_manager install_bundle`。以目录方式链接安装不会自动安装依赖，所以需要先执行 `pnpm install`。
 
 ### 本机状态
 
