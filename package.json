@@ -1,7 +1,6 @@
 {
   "name": "dsh-mimo-memory",
   "version": "0.1.0",
-  "private": true,
   "description": "MiMo-Code inspired persistent memory, FTS5 recall, session checkpoints and Dream/Distill for DeepSeek Harness.",
   "license": "MIT",
   "keywords": [
