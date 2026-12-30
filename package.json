@@ -1,7 +1,7 @@
 {
   "name": "dsh-mimo-memory",
-  "version": "0.1.0",
-  "description": "MiMo-Code inspired persistent memory, FTS5 recall, session checkpoints and Dream/Distill for DeepSeek Harness.",
+  "version": "0.3.1",
+  "description": "MiMo-Code inspired persistent memory for DeepSeek Harness: visual settings, FTS5 recall, recoverable backups, session checkpoints and Dream/Distill.",
   "license": "MIT",
   "keywords": [
     "dsh-plugin",
@@ -24,11 +24,14 @@
   "type": "module",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "client.js",
     "lib",
     "vendor",
     "docs",
@@ -36,12 +39,13 @@
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=24.0.0",
-    "dsh": "^0.3.0-rc.4"
+    "dsh": "^0.4.0-rc.2"
   },
   "scripts": {
     "test": "node --test test/*.test.js"
@@ -49,6 +53,17 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
     }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.21.0"
   }
 }

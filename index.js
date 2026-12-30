@@ -10,9 +10,12 @@ import { createMemoryTool } from './lib/tools.js';
 import { projectIdFor, safeId } from './lib/paths.js';
 import { transcriptFromEvents, seedCheckpointAt } from './lib/capture.js';
 import { CHECKPOINT_TEMPLATE } from './lib/checkpoint-format.js';
+import { Config } from './lib/schema.js';
 
 const CHECKPOINT = Symbol('mimo-memory-checkpoint');
 const JOB_TOOL_TIMEOUT = 300_000;
+
+export { Config };
 
 function service(ctx, name) {
   try { return ctx.get?.(name) ?? ctx[name]; } catch { return undefined; }
@@ -131,7 +134,10 @@ export const name = 'mimo-memory';
 export const inject = ['tools'];
 
 export function apply(ctx, rawConfig = {}) {
-  const config = resolveConfig(rawConfig);
+  let config = resolveConfig(rawConfig);
+  const instanceId = randomUUID();
+  const loadedAt = new Date().toISOString();
+  let configUpdatedAt = null;
   const root = config.root;
   const logger = ctx.logger ?? console;
   const store = new MemoryStore(root);
@@ -320,8 +326,6 @@ export function apply(ctx, rawConfig = {}) {
           try {
           logger.info?.('[mimo-memory] automatic Dream started');
           const result = await jobs.dream({ projectId: info.projectId, cwd: info.cwd, route, llm, sessionQuery: query });
-          project.lastDreamAt = Date.now();
-          state.save();
           logger.info?.(`[mimo-memory] automatic Dream: ${result.skipped || result.summary || 'done'}`);
           } catch (error) { logger.warn?.(`[mimo-memory] automatic Dream failed: ${error?.message || error}`); }
         }
@@ -329,8 +333,6 @@ export function apply(ctx, rawConfig = {}) {
           try {
           logger.info?.('[mimo-memory] automatic Distill started');
           const result = await jobs.distill({ projectId: info.projectId, cwd: info.cwd, route, llm, sessionQuery: query, dryRun: false });
-          project.lastDistillAt = Date.now();
-          state.save();
           logger.info?.(`[mimo-memory] automatic Distill: ${result.skipped || result.summary || 'done'}`);
           } catch (error) { logger.warn?.(`[mimo-memory] automatic Distill failed: ${error?.message || error}`); }
         }
@@ -361,6 +363,7 @@ export function apply(ctx, rawConfig = {}) {
     getStore: () => store,
     getContext: () => ({
       scoreFloor: config.searchScoreFloor,
+      reconcileOnSearch: config.reconcileOnSearch,
       resolve: agent => {
         const info = infoOf(agent);
         return { projectId: info.projectId, sessionId: info.sessionId, cwd: info.cwd };
@@ -420,7 +423,7 @@ export function apply(ctx, rawConfig = {}) {
     try {
       fs.mkdirSync(path.join(root, 'state'), { recursive: true });
       fs.writeFileSync(path.join(root, 'state', 'runtime.json'), JSON.stringify({
-        plugin: 'dsh-mimo-memory', loadedAt: new Date().toISOString(), registeredTools, registeredCommands, registrationErrors,
+        plugin: 'dsh-mimo-memory', instanceId, loadedAt, configUpdatedAt, registeredTools, registeredCommands, registrationErrors,
       }, null, 2), 'utf8');
     } catch {}
   };
@@ -478,8 +481,18 @@ export function apply(ctx, rawConfig = {}) {
   }, { prepend: true });
 
   ctx.on('loader/volatile-update', () => {
-    // Configuration changes reload the bundle; invalidate prompt snapshots for safety.
-    snapshots.invalidate();
+    try {
+      // Volatile schema fields update in place. Rebuild the normalized view and
+      // hand it to background jobs; ordinary fields still reload the bundle.
+      config = resolveConfig(rawConfig);
+      jobs.config = config;
+      snapshots.invalidate();
+      configUpdatedAt = new Date().toISOString();
+      writeDiagnostics();
+      logger.info?.('[mimo-memory] live configuration updated');
+    } catch (error) {
+      logger.warn?.(`[mimo-memory] live configuration refresh failed: ${error?.message || error}`);
+    }
   });
 
   const registerCommands = commands => {
@@ -498,7 +511,6 @@ export function apply(ctx, rawConfig = {}) {
       if (info.isSubagent) return { kind: 'error', text: '子代理不能执行 Dream。' };
       try {
         const value = await jobs.dream({ projectId: info.projectId, cwd: info.cwd, route: routeFromAgent(invocation.agent), llm: service(ctx, 'llm'), sessionQuery: service(ctx, 'sessionQuery'), signal: invocation.signal, windowDays: days, dryRun });
-        if (value.ok) { const project = state.project(info.projectId); project.lastDreamAt = Date.now(); state.save(); }
         return { kind: 'success', text: formatJobResult('dream', value) };
       } catch (error) { return { kind: 'error', text: `Dream 失败：${error?.message || error}` }; }
     };
@@ -511,7 +523,6 @@ export function apply(ctx, rawConfig = {}) {
       if (info.isSubagent) return { kind: 'error', text: '子代理不能执行 Distill。' };
       try {
         const value = await jobs.distill({ projectId: info.projectId, cwd: info.cwd, route: routeFromAgent(invocation.agent), llm: service(ctx, 'llm'), sessionQuery: service(ctx, 'sessionQuery'), signal: invocation.signal, windowDays: days, dryRun: dry || (!write && defaultDryRun) });
-        if (value.ok) { const project = state.project(info.projectId); project.lastDistillAt = Date.now(); state.save(); }
         return { kind: 'success', text: formatJobResult('distill', value) };
       } catch (error) { return { kind: 'error', text: `Distill 失败：${error?.message || error}` }; }
     };

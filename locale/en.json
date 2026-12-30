@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "MiMo memory",
-    "description": "Independent Markdown memory for DeepSeek Harness: SQLite FTS5 recall, automatic session checkpoints, context snapshots, Dream consolidation and Distill workflow proposals.",
+    "description": "Independent Markdown memory for DeepSeek Harness with in-plugin settings for automatic organization and write safety: SQLite FTS5 recall and browsing, reversible backup restore, automatic session checkpoints, context snapshots, Dream consolidation and Distill workflow proposals.",
     "detail": "docs/DETAIL.md"
   }
 }

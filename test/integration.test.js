@@ -6,6 +6,7 @@ import path from 'node:path';
 import { apply } from '../index.js';
 import { projectIdFor } from '../lib/paths.js';
 import { CHECKPOINT_SECTIONS } from '../lib/checkpoint-format.js';
+import { MemoryStore } from '../lib/store.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mimo-integration-'));
 const checkpointText = ['# Session checkpoint', 'Topic: 集成测试', ...CHECKPOINT_SECTIONS.map((h, i) => `${h}\n\n${i === 0 ? '> 用户：测试记忆。' : '(none)'}`)].join('\n');
@@ -38,8 +39,8 @@ function fakeHost(initialPressure) {
     async filterSessions() { return [{ header: { id: 'session-x', cwd: process.cwd(), createdAt: Date.now() } }]; },
     async readTitleSnapshots() { return []; },
     async readSession() { return { inheritedEventCount: 0, events: [
-      { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '请记住项目规则：测试先于发布。' }] } },
-      { seq: 2, type: 'assistant/message', data: { message: { source: { kind: 'model' }, content: [{ type: 'text', text: '项目要求测试先于发布。' }] } } },
+      { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '请记住项目规则：测试先于发布。每次发布前都要运行完整测试，并在结果中说明验证范围。' }] } },
+      { seq: 2, type: 'assistant/message', data: { message: { source: { kind: 'model' }, content: [{ type: 'text', text: '已记录：项目要求测试先于发布，发布前运行完整测试并说明验证范围。' }] } } },
     ] }; },
   };
   const ctx = {
@@ -83,13 +84,15 @@ function fakeAgent() {
   return { agent, session, events, messages, addUser, addAssistant };
 }
 
-async function setup(pressure, overrides = {}) {
+async function setup(pressure, overrides = {}, rawFactory) {
   const root = tmp();
   const host = fakeHost(pressure);
   const workspace = tmp();
   const fake = fakeAgent();
   fake.session.header.cwd = workspace;
-  apply(host.ctx, { root, checkpoint: { enabled: true, thresholds: null, timeoutMs: 5000 }, dream: { auto: false }, distill: { auto: false }, ...overrides });
+  apply(host.ctx, rawFactory
+    ? rawFactory(root, workspace)
+    : { root, checkpoint: { enabled: true, thresholds: null, timeoutMs: 5000 }, dream: { auto: false }, distill: { auto: false }, ...overrides });
   host.registerAgent(fake.agent);
   await host.emit('agent/created', { agent: fake.agent });
   return { root, host, workspace, fake };
@@ -205,14 +208,21 @@ test('disableWrite blocks memory mutations and auto jobs while keeping reads and
     const pid = projectIdFor(workspace);
     const file = path.join(root, 'projects', pid, 'MEMORY.md');
     assert.ok(!fs.existsSync(file), 'disableWrite must also suppress template seeding');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, '# Project memory\n\n## Rules\n\n- 停写后已有内容只读可见。\n', 'utf8');
+    const helper = new MemoryStore(root);
+    try {
+      const loc = { scope: 'projects', scopeId: pid, key: 'MEMORY' };
+      helper.write(loc, '# Project memory\n\n## Rules\n\n- 旧规则。\n');
+      helper.write(loc, '# Project memory\n\n## Rules\n\n- 停写后已有内容只读可见。\n', { backup: true });
+    } finally { helper.close(); }
     const tool = host.tools.get('memory');
     const exec = { agent: fake.agent, signal: new AbortController().signal };
     const found = await tool.execute({ operation: 'search', query: '停写' }, exec);
     assert.equal(found.results.length, 1);
+    const history = await tool.execute({ operation: 'history', scope: 'projects', key: 'MEMORY' }, exec);
+    assert.equal(history.total, 1);
     await assert.rejects(tool.execute({ operation: 'write', scope: 'projects', key: 'MEMORY', content: 'new' }, exec), /disableWrite/);
     await assert.rejects(tool.execute({ operation: 'delete', scope: 'projects', key: 'MEMORY' }, exec), /disableWrite/);
+    await assert.rejects(tool.execute({ operation: 'restore', backup: history.backups[0].id }, exec), /disableWrite/);
     await assert.rejects(host.tools.get('mimo_memory_checkpoint').execute({}, exec), /disableWrite/);
     fake.addUser('这轮应该被禁止自动写检查点。');
     fake.addAssistant('好的。');
@@ -251,5 +261,146 @@ test('pre-step snapshot includes current-session task progress alongside memory'
     assert.match(text, /## 本会话任务进度/);
     assert.match(text, /tasks\/T2\/progress\.md/);
     assert.match(text, /已完成后端接口/);
+  } finally { host.dispose(); fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(workspace, { recursive: true, force: true }); }
+});
+
+test('memory tool lists memories, reads by query and restores tracked backups with write authority', async () => {
+  const { root, host, workspace, fake } = await setup({ pressureTokens: 0, contextWindow: 200000 });
+  try {
+    const tool = host.tools.get('memory');
+    const exec = { agent: fake.agent, signal: new AbortController().signal };
+    await tool.execute({ operation: 'write', scope: 'projects', key: 'MEMORY', content: '# Project memory\n\n## Rules\n\n- 第一版规则：发布先测试。\n' }, exec);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await tool.execute({ operation: 'write', scope: 'projects', key: 'MEMORY', content: '# Project memory\n\n## Rules\n\n- 第二版规则：发布先测试再通知。\n' }, exec);
+    const listed = await tool.execute({ operation: 'list', scope: 'projects', type: 'memory' }, exec);
+    assert.equal(listed.total, 1);
+    assert.match(listed.entries[0].preview, /第二版规则/);
+    assert.match(listed.render, /MEMORY/);
+    const history = await tool.execute({ operation: 'history', scope: 'projects', key: 'MEMORY' }, exec);
+    assert.equal(history.total, 2);
+    assert.equal(history.backups[0].kind, 'memory');
+    const byQuery = await tool.execute({ operation: 'read', query: '第二版规则' }, exec);
+    assert.match(byQuery.content, /第二版规则/);
+
+    const sub = fakeAgent();
+    sub.session.header.id = 'session-sub';
+    sub.session.header.cwd = workspace;
+    sub.session.header.origin = 'subagent';
+    sub.session.header.delegationDepth = 1;
+    await assert.rejects(tool.execute({ operation: 'restore', backup: history.backups[0].id }, { agent: sub.agent, signal: new AbortController().signal }), /子代理只能/);
+
+    const restored = await tool.execute({ operation: 'restore', backup: history.backups[0].id }, exec);
+    assert.equal(restored.restored, true);
+    assert.match(restored.render, /已从备份恢复/);
+    const pid = projectIdFor(workspace);
+    const file = path.join(root, 'projects', pid, 'MEMORY.md');
+    assert.match(fs.readFileSync(file, 'utf8'), /第一版规则/);
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /第二版规则/);
+    const after = await tool.execute({ operation: 'history', scope: 'projects', key: 'MEMORY' }, exec);
+    assert.equal(after.total, 3);
+    assert.equal(after.backups[0].kind, 'restore');
+    assert.match(after.backups[0].id, /^backups\/restore\//);
+  } finally { host.dispose(); fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(workspace, { recursive: true, force: true }); }
+});
+
+test('reconcileOnSearch=false keeps search on the index until an explicit status reconcile', async () => {
+  const { root, host, workspace, fake } = await setup({ pressureTokens: 0, contextWindow: 200000 }, { reconcileOnSearch: false });
+  try {
+    const pid = projectIdFor(workspace);
+    const file = path.join(root, 'projects', pid, 'MEMORY.md');
+    fs.writeFileSync(file, '# Project memory\n\n## Rules\n\n- 独特词NotIndexedYet 只存在于磁盘。\n', 'utf8');
+    const tool = host.tools.get('memory');
+    const exec = { agent: fake.agent, signal: new AbortController().signal };
+    const before = await tool.execute({ operation: 'search', query: 'NotIndexedYet' }, exec);
+    assert.equal(before.results.length, 0);
+    await host.commands.get('mimo-memory').handler({ agent: fake.agent, rawInput: 'status', signal: new AbortController().signal, commandId: 'c-reconcile' });
+    const after = await tool.execute({ operation: 'search', query: 'NotIndexedYet' }, exec);
+    assert.equal(after.results.length, 1);
+  } finally { host.dispose(); fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(workspace, { recursive: true, force: true }); }
+});
+
+test('Dream and Distill commands advance automatic timestamps only for real non-preview runs', async () => {
+  const { root, host, workspace, fake } = await setup({ pressureTokens: 0, contextWindow: 200000 });
+  try {
+    const pid = projectIdFor(workspace);
+    const stateFile = path.join(root, 'state', 'jobs.json');
+    const readState = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    const signal = new AbortController().signal;
+    const dreamPreview = await host.commands.get('dream').handler({ agent: fake.agent, rawInput: '--dry-run', signal, commandId: 'c-dream-preview' });
+    assert.equal(dreamPreview.kind, 'success');
+    assert.equal(readState().projects?.[pid]?.lastDreamAt, undefined);
+    const distillPreview = await host.commands.get('distill').handler({ agent: fake.agent, rawInput: '--dry-run', signal, commandId: 'c-distill-preview' });
+    assert.equal(distillPreview.kind, 'success');
+    assert.equal(readState().projects?.[pid]?.lastDistillAt, undefined);
+
+    const dream = await host.commands.get('dream').handler({ agent: fake.agent, rawInput: '', signal, commandId: 'c-dream' });
+    assert.equal(dream.kind, 'success');
+    assert.ok(readState().projects?.[pid]?.lastDreamAt > 0, dream.text);
+    const distill = await host.commands.get('distill').handler({ agent: fake.agent, rawInput: '', signal, commandId: 'c-distill' });
+    assert.equal(distill.kind, 'success');
+    assert.ok(readState().projects?.[pid]?.lastDistillAt > 0, distill.text);
+  } finally { host.dispose(); fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(workspace, { recursive: true, force: true }); }
+});
+
+test('volatile settings update checkpoint and write behavior live without remounting the plugin', async () => {
+  const live = {
+    disableWrite: false,
+    snapshotTokenBudget: 10000,
+    reconcileOnSearch: true,
+    checkpointEnabled: false,
+    dreamAuto: false,
+    dreamIntervalDays: 7,
+    dreamWindowDays: 7,
+    dreamMaxSessions: 8,
+    distillAuto: false,
+    distillIntervalDays: 30,
+    distillWindowDays: 30,
+    distillMaxSessions: 12,
+  };
+  const ref = key => ({ get: () => live[key] });
+  const { root, host, workspace, fake } = await setup({ pressureTokens: 50000, contextWindow: 200000 }, {}, root => ({
+    root,
+    disableWrite: ref('disableWrite'),
+    snapshotTokenBudget: ref('snapshotTokenBudget'),
+    reconcileOnSearch: ref('reconcileOnSearch'),
+    checkpoint: { enabled: ref('checkpointEnabled') },
+    dream: {
+      auto: ref('dreamAuto'), intervalDays: ref('dreamIntervalDays'),
+      windowDays: ref('dreamWindowDays'), maxSessions: ref('dreamMaxSessions'),
+    },
+    distill: {
+      auto: ref('distillAuto'), intervalDays: ref('distillIntervalDays'),
+      windowDays: ref('distillWindowDays'), maxSessions: ref('distillMaxSessions'),
+    },
+  }));
+  try {
+    const runtimeFile = path.join(root, 'state', 'runtime.json');
+    const initialRuntime = JSON.parse(fs.readFileSync(runtimeFile, 'utf8'));
+    assert.ok(initialRuntime.instanceId);
+    assert.equal(initialRuntime.configUpdatedAt, null);
+    const cp = path.join(root, 'sessions', 'session-x', 'checkpoint.md');
+    fake.addUser('请整理当前会话为检查点。');
+    fake.addAssistant('好的，我会保留尚未写入的进展。');
+    await host.emit('agent/status', { agent: fake.agent, status: 'idle' });
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.doesNotMatch(fs.readFileSync(cp, 'utf8'), /^Topic:/m, 'checkpoint auto saving is off in the live reference');
+
+    live.checkpointEnabled = true;
+    await host.emit('loader/volatile-update');
+    const updatedRuntime = JSON.parse(fs.readFileSync(runtimeFile, 'utf8'));
+    assert.equal(updatedRuntime.instanceId, initialRuntime.instanceId, 'volatile update must not remount the plugin');
+    assert.ok(updatedRuntime.configUpdatedAt);
+    await host.emit('agent/status', { agent: fake.agent, status: 'idle' });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.match(fs.readFileSync(cp, 'utf8'), /^Topic: 集成测试/m, 'volatile update enables checkpoint scheduling');
+
+    const tool = host.tools.get('memory');
+    const exec = { agent: fake.agent, signal: new AbortController().signal };
+    await tool.execute({ operation: 'write', scope: 'global', key: 'MEMORY', content: '# Global\n\n- 可在界面临时开启停写。\n' }, exec);
+    live.disableWrite = true;
+    await host.emit('loader/volatile-update');
+    await assert.rejects(tool.execute({ operation: 'write', scope: 'global', key: 'MEMORY', content: 'blocked\n' }, exec), /disableWrite/);
+    const read = await tool.execute({ operation: 'read', scope: 'global', key: 'MEMORY' }, exec);
+    assert.match(read.content, /可在界面临时开启停写/);
   } finally { host.dispose(); fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(workspace, { recursive: true, force: true }); }
 });

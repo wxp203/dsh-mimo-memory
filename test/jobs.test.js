@@ -137,3 +137,39 @@ test('streamCompletion turns finish errors, abort and truncation into failures',
   await assert.rejects(streamCompletion({ async *stream() { yield { type: 'finish', reason: { kind: 'max-tokens' } }; } }, base, { user: 'x' }), /truncated/);
   await assert.rejects(streamCompletion({ async *stream() { yield { type: 'text-delta', text: 'hi' }; } }, base, { user: 'x' }), /did not finish/);
 });
+
+test('Dream and Distill schedule timestamps advance only after completed non-preview runs', async () => {
+  const root = tmp();
+  const cwd = tmp();
+  const deps = tmpOf(root);
+  const jobs = new MemoryJobs(deps);
+  const projectId = 'abc123abc123';
+  const emptyQuery = { ...fakeQuery(), async filterSessions() { return []; } };
+  const route = { provider: 'p', model: 'm' };
+  try {
+    const skippedDream = await jobs.dream({ projectId, cwd, route, llm: fakeLlm({ memory: '' }), sessionQuery: emptyQuery });
+    assert.match(skippedDream.skipped, /No readable project sessions/);
+    assert.equal(deps.state.data.projects[projectId]?.lastDreamAt, undefined);
+    const previewDream = await jobs.dream({ projectId, cwd, route, llm: fakeLlm({ memory: '' }), sessionQuery: fakeQuery(), dryRun: true });
+    assert.equal(previewDream.dryRun, true);
+    assert.equal(deps.state.data.projects[projectId]?.lastDreamAt, undefined);
+    const completedDream = await jobs.dream({ projectId, cwd, route, llm: fakeLlm({ memory: '', summary: 'none' }), sessionQuery: fakeQuery() });
+    assert.equal(completedDream.changed, false);
+    assert.ok(deps.state.data.projects[projectId].lastDreamAt > 0);
+
+    const skippedDistill = await jobs.distill({ projectId, cwd, route, llm: fakeLlm({ summary: 'none', shortlist: [], assets: [] }), sessionQuery: emptyQuery, dryRun: false });
+    assert.match(skippedDistill.skipped, /No readable project sessions/);
+    assert.equal(deps.state.data.projects[projectId]?.lastDistillAt, undefined);
+    const previewDistill = await jobs.distill({ projectId, cwd, route, llm: fakeLlm({ summary: 'none', shortlist: [], assets: [] }), sessionQuery: fakeQuery(), dryRun: true });
+    assert.equal(previewDistill.dryRun, true);
+    assert.equal(deps.state.data.projects[projectId]?.lastDistillAt, undefined);
+    const completedDistill = await jobs.distill({ projectId, cwd, route, llm: fakeLlm({ summary: 'none', shortlist: [], assets: [] }), sessionQuery: fakeQuery(), dryRun: false });
+    assert.equal(completedDistill.dryRun, false);
+    assert.ok(deps.state.data.projects[projectId].lastDistillAt > 0);
+  } finally {
+    jobs.dispose();
+    deps.store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
